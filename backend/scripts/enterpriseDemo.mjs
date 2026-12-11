@@ -35,12 +35,12 @@ const titles = [
 ]
 const clientDefs = [
   ['ASTER','Aster Mobility Labs','USD'], ['HARBOR','Harbor Retail Group','USD'],
-  ['CEDAR','Cedar Health Systems','INR'], ['MERIDIAN','Meridian Industrial Works','INR'],
+  ['CEDAR','Cedar Health Systems','USD'], ['MERIDIAN','Meridian Industrial Works','USD'],
 ]
 const projectDefs = [
   ['ASTER-PORTAL','Aster dealer portal','ASTER','ENG',185], ['ASTER-API','Aster integration services','ASTER','ENG',210],
   ['HARBOR-QA','Harbor release assurance','HARBOR','QA',145], ['HARBOR-INSIGHTS','Harbor customer insights','HARBOR','PRODUCT',170],
-  ['CEDAR-WORKFLOW','Cedar care workflow','CEDAR','OPS',1950], ['MERIDIAN-REPORT','Meridian operations reporting','MERIDIAN','FIN',2250],
+  ['CEDAR-WORKFLOW','Cedar care workflow','CEDAR','OPS',150], ['MERIDIAN-REPORT','Meridian operations reporting','MERIDIAN','FIN',160],
   ['NORTHSTAR-PEOPLE','People operations improvement',null,'HR',0], ['NORTHSTAR-IT','Workplace systems modernization',null,'IT',0],
   ['NORTHSTAR-PLATFORM','Internal platform reliability',null,'ENG',0], ['NORTHSTAR-QUALITY','Internal quality program',null,'QA',0],
 ]
