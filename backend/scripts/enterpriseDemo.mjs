@@ -458,6 +458,57 @@ async function addNovemberFinance(c) {
     console.log('November Finance overview and invoice pipeline prepared.')
   } catch(error) { await c.rollback();throw error }
 }
+async function addDecemberPeriod(c) {
+  await identity(c,database)
+  const marker='northstar-december-2026-v1'
+  if(await one(c,'SELECT seed_key FROM enterprise_demo_seed WHERE seed_key=?',[marker])) return
+  await c.beginTransaction()
+  try {
+    const overlap=await one(c,"SELECT id,label FROM reporting_periods WHERE active=TRUE AND starts_on<='2026-12-31' AND ends_on>='2026-12-01' LIMIT 1 FOR UPDATE")
+    ensure(!overlap,'An active reporting period already overlaps December 2026; refusing to change existing records.')
+    const periodId=await put(c,"INSERT INTO reporting_periods (label,starts_on,ends_on,submission_deadline,standard_daily_hours,active) VALUES ('December 2026','2026-12-01','2026-12-31','2027-01-05',8,TRUE)")
+    await put(c,"INSERT INTO billing_cycles (period_label,starts_on,ends_on,submission_deadline,current_stage) VALUES ('December 2026','2026-12-01','2026-12-31','2027-01-05','timesheet_entry')")
+    const [employees]=await c.query("SELECT id,employee_code,user_id,manager_user_id FROM employees WHERE employee_code LIKE 'NS%' AND active=TRUE ORDER BY employee_code")
+    ensure(employees.length===49,'Expected 49 active Northstar employees before preparing December.')
+    const internal=await one(c,"SELECT id FROM activities WHERE name='Team operations' AND category='internal'")
+    const billable=await one(c,"SELECT p.id AS project_id,a.id AS activity_id FROM projects p JOIN project_activity_assignments pa ON pa.project_id=p.id AND pa.active=TRUE AND pa.billable=TRUE JOIN activities a ON a.id=pa.activity_id AND a.name='Client delivery' JOIN project_billing_rates r ON r.project_id=p.id AND r.effective_from<='2026-12-01' AND (r.effective_to IS NULL OR r.effective_to>='2026-12-01') WHERE p.code='HARBOR-QA' LIMIT 1")
+    ensure(internal&&billable,'December sample activities or billing rate are missing.')
+    for(const employee of employees) {
+      const submitted=employee.employee_code==='NS002'; const approved=employee.employee_code==='NS008'
+      const status=approved?'approved':submitted?'submitted':'draft'; const hours=approved?5:submitted?3:0
+      const sheet=await put(c,"INSERT INTO timesheets (employee_id,reporting_period_id,period_label,total_hours,status,submitted_at,approved_at,reviewer_user_id,assigned_manager_user_id,remarks,version) VALUES (?,?,'December 2026',?,?,?, ?,?,?,?,?)",[employee.id,periodId,hours,status,submitted||approved?'2026-12-01 16:00:00':null,approved?'2026-12-01 17:00:00':null,approved?employee.manager_user_id:null,employee.manager_user_id,'December demonstration work.',submitted||approved?2:1])
+      if(submitted||approved) {
+        await put(c,'INSERT INTO timesheet_entries (timesheet_id,entry_date,project_id,activity_id,hours,work_description) VALUES (?,?,?,?,?,?)',[sheet,'2026-12-01',approved?billable.project_id:null,approved?billable.activity_id:internal.id,hours,approved?'Completed client quality assurance and documented findings.':'Completed team operations and documented the handoff.'])
+        await put(c,'INSERT INTO timesheet_audit_events (timesheet_id,actor_user_id,event_type,detail,created_at) VALUES (?,?,?,?,?)',[sheet,employee.user_id,'submitted','Submitted December demonstration work.','2026-12-01 16:00:00'])
+        if(approved) await put(c,'INSERT INTO timesheet_audit_events (timesheet_id,actor_user_id,event_type,detail,created_at) VALUES (?,?,?,?,?)',[sheet,employee.manager_user_id,'approved','Approved December client work.','2026-12-01 17:00:00'])
+      }
+    }
+    await put(c,'INSERT INTO enterprise_demo_seed (seed_key) VALUES (?)',[marker]); await c.commit()
+    console.log('December reporting period and sample work prepared.')
+  } catch(error) { await c.rollback(); throw error }
+}
+async function prepareDecemberReview(c) {
+  await identity(c,database)
+  const marker='northstar-december-review-v1'
+  if(await one(c,'SELECT seed_key FROM enterprise_demo_seed WHERE seed_key=?',[marker])) return
+  await c.beginTransaction()
+  try {
+    const activity=await one(c,"SELECT id FROM activities WHERE name='Team operations' AND category='internal'")
+    ensure(activity,'Demo activity is missing.')
+    const [rows]=await c.query(`SELECT t.id,t.status,e.employee_code,e.user_id,e.manager_user_id FROM timesheets t JOIN employees e ON e.id=t.employee_id WHERE t.period_label='December 2026' AND e.employee_code IN ('NS001','NS003','NS004','NS005','NS006','NS007','NS009','NS010','NS011','NS012','NS013','NS014') FOR UPDATE`)
+    ensure(rows.length===12,'Expected twelve December review fixtures.')
+    for(const row of rows) {
+      const entries=await one(c,'SELECT COUNT(*) AS count FROM timesheet_entries WHERE timesheet_id=?',[row.id])
+      ensure(row.status==='draft' && Number(entries.count)===0,`December fixture ${row.employee_code} has been edited; refusing to overwrite it.`)
+      await put(c,'INSERT INTO timesheet_entries (timesheet_id,entry_date,activity_id,hours,work_description) VALUES (?,?,?,?,?)',[row.id,'2026-12-01',activity.id,3,'Completed team operations and documented the handoff.'])
+      await c.query("UPDATE timesheets SET total_hours=3,status='approved',submitted_at='2026-12-01 16:00:00',approved_at='2026-12-01 17:00:00',reviewer_user_id=?,version=2 WHERE id=?",[row.manager_user_id,row.id])
+      await put(c,'INSERT INTO timesheet_audit_events (timesheet_id,actor_user_id,event_type,detail,created_at) VALUES (?,?,?,?,?)',[row.id,row.user_id,'submitted','Submitted December demonstration work.','2026-12-01 16:00:00'])
+      await put(c,'INSERT INTO timesheet_audit_events (timesheet_id,actor_user_id,event_type,detail,created_at) VALUES (?,?,?,?,?)',[row.id,row.manager_user_id,'approved','Approved December demonstration work.','2026-12-01 17:00:00'])
+    }
+    await put(c,'INSERT INTO enterprise_demo_seed (seed_key) VALUES (?)',[marker]); await c.commit()
+    console.log('December department review fixtures prepared.')
+  } catch(error) { await c.rollback(); throw error }
+}
 async function main() {
   const env=demoEnvironment()
   ensure(['127.0.0.1','localhost','::1'].includes(env.DB_HOST||'127.0.0.1'),'Demo database creation is limited to local MySQL.')
@@ -469,7 +520,7 @@ async function main() {
     await identity(c,database)
     const tables=Number((await one(c,"SELECT COUNT(*) AS count FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='timesheets'")).count)
     if(!tables) await schema(env)
-    await seed(c,env); await upgradeCurrentFinance(c); await upgradeWorkforceDetails(c); await alignHistoricalDates(c); await addManagerHistory(c); await addNovemberPeriod(c); await addNovemberFinance(c)
+    await seed(c,env); await upgradeCurrentFinance(c); await upgradeWorkforceDetails(c); await alignHistoricalDates(c); await addManagerHistory(c); await addNovemberPeriod(c); await addNovemberFinance(c); await addDecemberPeriod(c); await prepareDecemberReview(c)
   }
   finally { await c.end() }
 }

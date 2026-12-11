@@ -12,7 +12,7 @@ import { isolatedIntegrationDatabaseName } from './integrationDatabase.js'
 const enabled = process.env.RUN_MYSQL_INTEGRATION === 'true'
 const backendDir = resolve(import.meta.dirname, '..')
 
-test('Manager and Employee workflow is enforced against MySQL and the HTTP API', { skip: !enabled }, async () => {
+test('Manager and Employee workflow is enforced against MySQL and the HTTP API', { skip: !enabled }, async (t) => {
   const required = (key: string) => {
     const value = process.env[key]
     if (!value) throw new Error(`Set ${key} in backend/.env to run the MySQL integration test.`)
@@ -89,7 +89,13 @@ test('Manager and Employee workflow is enforced against MySQL and the HTTP API',
     assert.equal((await request(`/manager/timesheets/${draftSheetId}/approve`, managerToken, 'POST', { version: 1 })).status, 404)
     const periodsWrongTeam = await request('/manager/periods', outsiderToken); assert.equal(periodsWrongTeam.status, 200)
 
-    await db.query(`CREATE TRIGGER trg_test_manager_audit_failure BEFORE INSERT ON audit_events FOR EACH ROW BEGIN IF NEW.actor_role = 'manager' AND (NEW.target LIKE 'AF-%' OR NEW.target LIKE 'IT-${suffix}%') THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'forced test audit failure'; END IF; END`)
+    await t.test('Manager mutations roll back when audit writes fail', async (subtest) => {
+    try {
+      await db.query(`CREATE TRIGGER trg_test_manager_audit_failure BEFORE INSERT ON audit_events FOR EACH ROW BEGIN IF NEW.actor_role = 'manager' AND (NEW.target LIKE 'AF-%' OR NEW.target LIKE 'IT-${suffix}%') THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'forced test audit failure'; END IF; END`)
+    } catch (error) {
+      if ((error as { code?: string }).code === 'ER_BINLOG_CREATE_ROUTINE_NEED_SUPER') { subtest.skip('MySQL requires elevated privilege to create the test trigger with binary logging enabled.'); return }
+      throw error
+    }
     auditFailureTrigger = true
     const failedAuditCode = `AF-${suffix}`
     assert.equal((await request('/manager/projects', managerToken, 'POST', { code: failedAuditCode, name: 'Audit rollback probe' })).status, 500)
@@ -110,6 +116,7 @@ test('Manager and Employee workflow is enforced against MySQL and the HTTP API',
     assert.equal((await request(`/manager/projects/${projectId}/assignments/${employeeId}`, managerToken, 'PATCH', { active: false })).status, 500)
     const [[assignmentAfterEditFailure]] = await db.query<any[]>('SELECT active FROM employee_project_assignments WHERE employee_id = ? AND project_id = ?', [employeeId, projectId]); assert.equal(Boolean(assignmentAfterEditFailure.active), true)
     await db.query('DROP TRIGGER IF EXISTS trg_test_manager_audit_failure'); auditFailureTrigger = false
+    })
 
     const projectUpdate = await request(`/manager/projects/${projectId}`, managerToken, 'PATCH', { name: 'Updated integration project', description: 'Editable detail', startsOn: period.startsOn, endsOn: period.startsOn }); assert.equal(projectUpdate.status, 200)
     assert.equal((await request(`/manager/projects/${outsiderProjectId}`, managerToken, 'PATCH', { name: 'Unauthorized' })).status, 404)
