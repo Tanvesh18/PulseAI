@@ -2175,7 +2175,7 @@ app.post('/api/auth/login', authRateLimit, async (req: Request<object, object, A
     const [rows] = await pool.query<UserRecord[]>('SELECT * FROM users WHERE email = ? LIMIT 1', [email])
     const user = rows[0]
     if (!user || !user.password_hash || !(await bcrypt.compare(password, user.password_hash))) return res.status(401).json({ message: 'Email or password is incorrect.' })
-    if (role && user.role !== role) return res.status(403).json({ message: `This account is registered as ${user.role}. Choose that role to continue.` })
+    if (role && user.role !== role) return res.status(401).json({ message: 'Email or password is incorrect.' })
     if ((user.role === 'director' || user.role === 'hr' || user.role === 'finance') && !approvedConfiguredEmail(user.role, user.email)) return res.status(403).json({ message: `This ${user.role} account is not approved for this workspace.` })
     if (user.role === 'employee' && !user.active) return res.status(403).json({ message: 'Your employee account is inactive. Contact HR.' })
     if (user.role === 'employee') {
@@ -2237,7 +2237,7 @@ app.get('/api/auth/github/callback', authRateLimit, async (req: Request, res: Re
     const [rows] = await pool.query<UserRecord[]>('SELECT * FROM users WHERE github_id = ? OR (? <> \'\' AND LOWER(email) = ?) LIMIT 1', [githubId, email, email])
     const user = rows[0]
     if (!user) return finish('This GitHub account has not been approved for this workspace.')
-    if (user.role !== pending.role) return finish(`This account is registered as ${user.role}. Choose that role to continue.`)
+    if (user.role !== pending.role) return finish('This GitHub account has not been approved for this workspace.')
     if ((user.role === 'director' || user.role === 'hr' || user.role === 'finance') && !approvedConfiguredEmail(user.role, user.email)) return finish(`This ${user.role} account is not approved for this workspace.`)
     if (user.role === 'employee' && !user.active) return finish('Your employee account is inactive. Contact HR.')
     if (user.role === 'employee') {
@@ -2268,7 +2268,7 @@ app.post('/api/auth/google', authRateLimit, async (req: Request<object, object, 
     const [rows] = await pool.query<UserRecord[]>('SELECT * FROM users WHERE email = ? OR google_sub = ? LIMIT 1', [email, payload.sub])
     const user = rows[0]
     if (!user) return res.status(403).json({ message: 'This Google account has not been approved for this workspace.' })
-    if (user.role !== role) return res.status(403).json({ message: `This account is registered as ${user.role}. Choose that role to continue.` })
+    if (user.role !== role) return res.status(403).json({ message: 'This Google account has not been approved for this workspace.' })
     if ((user.role === 'director' || user.role === 'hr' || user.role === 'finance') && !approvedConfiguredEmail(user.role, user.email)) return res.status(403).json({ message: `This ${user.role} account is not approved for this workspace.` })
     if (user.role === 'employee' && !user.active) return res.status(403).json({ message: 'Your employee account is inactive. Contact HR.' })
     if (user.role === 'employee') {
